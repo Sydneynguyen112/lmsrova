@@ -47,6 +47,7 @@ interface Enrollment {
   course_id: string;
   status: string;
   progress_pct: number;
+  enrolled_at: string;
 }
 
 interface SubmissionRow {
@@ -88,19 +89,22 @@ export default function StudentDashboardPage() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [mySubmissions, setMySubmissions] = useState<SubmissionRow[]>([]);
+  const [roadmapCourseIds, setRoadmapCourseIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!currentUser) return;
 
     async function load() {
-      const [{ data: c }, { data: e }, submissions] = await Promise.all([
+      const [{ data: c }, { data: e }, submissions, { data: rs }] = await Promise.all([
         supabase.from("courses").select("*").order("created_at"),
         supabase.from("enrollments").select("*").eq("user_id", currentUser!.id),
         getSubmissionsByUser(currentUser!.id),
+        supabase.from("roadmap_stages").select("course_id"),
       ]);
       setCourses((c || []) as Course[]);
       setEnrollments((e || []) as Enrollment[]);
+      setRoadmapCourseIds(new Set((rs || []).map((r) => r.course_id as string)));
       setMySubmissions(submissions as unknown as SubmissionRow[]); // dòng nhẹ (getSubmissionsByUser), không kéo ảnh
 
       setLoading(false);
@@ -121,6 +125,14 @@ export default function StudentDashboardPage() {
   const enrolledCourseIds = new Set(enrollments.map((e) => e.course_id));
   const unenrolledCourses = courses.filter((c) => !enrolledCourseIds.has(c.id));
   const hasEnrollments = activeEnrollments.length > 0;
+  // Thẻ "Việc cần làm" bám theo khoá có lộ trình đang học (vd 3 HỘP PRO), không lấy bừa khoá đầu tiên
+  // DB trả về — học viên ghi danh thêm khoá không lộ trình (Tradingview) trước đây có thể bị hiện nhầm
+  // khoá đó, cuối lộ trình không thấy mục Form Feedback. Cùng hạng thì lấy khoá ghi danh gần nhất.
+  const todoRank = (e: Enrollment) =>
+    (roadmapCourseIds.has(e.course_id) ? 2 : 0) + (e.status === "active" ? 1 : 0);
+  const todoEnrollment = [...activeEnrollments].sort(
+    (a, b) => todoRank(b) - todoRank(a) || b.enrolled_at.localeCompare(a.enrolled_at)
+  )[0];
 
   // Đội ngũ (mentor / admin) chưa ghi danh khoá nào: không phải học viên chờ duyệt → chỉ đường sang Phòng học
   if (!hasEnrollments && isStaffRole(currentUser.role)) {
@@ -189,7 +201,7 @@ export default function StudentDashboardPage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.03 }}
         >
-          <DailyTodoCard user={currentUser} courseId={activeEnrollments[0].course_id} />
+          <DailyTodoCard user={currentUser} courseId={todoEnrollment.course_id} />
           <IntakeResultCard userId={currentUser.id} />
         </motion.div>
 
