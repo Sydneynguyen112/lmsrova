@@ -17,7 +17,10 @@ import { isStaffRole } from "@/lib/staff";
 
 export function OnboardingGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { user: currentUser, status } = useCurrentUserState();
+  const { user: currentUser, status, real } = useCurrentUserState();
+  // Super admin đang xem như học viên: KHÔNG đẩy sang /choose-course hay /onboarding (sẽ khai / làm bài test
+  // thay học viên); thay vào đó báo học viên này đang kẹt ở cửa nào.
+  const viewingAs = !!currentUser && !!real && currentUser.id !== real.id;
 
   // Chưa đăng nhập thì ĐƯA VỀ TRANG ĐĂNG NHẬP, đừng để đứng im.
   // Mọi màn dashboard đều viết `if (!currentUser) return <Đang tải…>`, mà
@@ -42,10 +45,26 @@ export function OnboardingGate({ children }: { children: React.ReactNode }) {
     choiceRequiresIntake(currentUser.requested_course_id);
 
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || viewingAs) return;
     if (needsChoice) router.replace("/choose-course");
     else if (pendingIntake) router.replace("/onboarding-video");
-  }, [currentUser, needsChoice, pendingIntake, router]);
+  }, [currentUser, viewingAs, needsChoice, pendingIntake, router]);
+
+  if ((needsChoice || pendingIntake) && viewingAs) {
+    return (
+      <div className="min-h-[40vh] flex items-center justify-center">
+        <div className="max-w-md text-center space-y-2 text-sm text-muted-foreground">
+          <p className="text-foreground font-medium">
+            Học viên này chưa qua bước {needsChoice ? "khai khoá đã đăng ký" : "bài test onboarding"}.
+          </p>
+          <p>
+            Nếu đăng nhập thật, học viên sẽ bị đưa sang {needsChoice ? "/choose-course" : "/onboarding-video"}.
+            Chế độ xem như không đi tiếp để không khai / làm bài test thay học viên.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (needsChoice || pendingIntake) {
     return (

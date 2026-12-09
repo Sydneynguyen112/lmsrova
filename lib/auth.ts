@@ -55,6 +55,45 @@ export function getStoredUserId(): string | null {
   return localStorage.getItem(STORAGE_KEY);
 }
 
+// ─── XEM LMS NHƯ MỘT HỌC VIÊN (chỉ super_admin) ───
+// Super admin chọn một học viên ở sidebar → app chạy y như học viên đó đang đăng nhập (khoá học, bài học,
+// lộ trình, việc cần làm, hồ sơ...) để soát lỗi giao diện. Chỉ là cờ trong localStorage của trình duyệt;
+// chỉ có hiệu lực khi phiên Supabase đang đăng nhập là super_admin (resolveViewAs kiểm tra lại mỗi lần tải).
+// Lưu ý: những gì GHI trong lúc này (tiến độ xem video, quiz, bài nộp, form) đứng tên học viên đang xem.
+const VIEW_AS_KEY = "rova_view_as_student_id";
+
+export function getViewAsId(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(VIEW_AS_KEY);
+}
+
+export function startViewAs(profileId: string) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(VIEW_AS_KEY, profileId);
+}
+
+export function stopViewAs() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(VIEW_AS_KEY);
+}
+
+export function canViewAs(user: Pick<Profile, "role"> | null | undefined): boolean {
+  return user?.role === "super_admin";
+}
+
+/**
+ * Áp chế độ "xem như": tài khoản thật là super_admin và đang chọn một học viên → trả hồ sơ học viên đó.
+ * Còn lại trả hồ sơ thật. Cờ trỏ vào hồ sơ không còn / không phải học viên → tự gỡ.
+ */
+export async function resolveViewAs(real: Profile | null): Promise<Profile | null> {
+  const targetId = getViewAsId();
+  if (!real || !targetId) return real;
+  if (!canViewAs(real) || targetId === real.id) { stopViewAs(); return real; }
+  const { data } = await supabase.from("profiles").select("*").eq("id", targetId).single();
+  if (!data || (data as Profile).role !== "student") { stopViewAs(); return real; }
+  return data as Profile;
+}
+
 /**
  * Sign in with Google via Supabase OAuth
  */
@@ -305,8 +344,13 @@ export type AuthStatus = "checking" | "signed-in" | "signed-out";
  * nên người chưa đăng nhập bị kẹt ở màn "Đang tải…" vĩnh viễn thay vì được đưa
  * về trang đăng nhập. OnboardingGate dùng status này để đẩy đúng chỗ.
  */
-export function useCurrentUserState(): { user: Profile | null; status: AuthStatus } {
+/**
+ * `user` là hồ sơ ĐANG DÙNG (super_admin bật "xem như học viên" thì là hồ sơ học viên đó);
+ * `real` là hồ sơ thật đang đăng nhập — khác `user` khi đang xem như người khác.
+ */
+export function useCurrentUserState(): { user: Profile | null; status: AuthStatus; real: Profile | null } {
   const [user, setUser] = useState<Profile | null>(null);
+  const [real, setReal] = useState<Profile | null>(null);
   const [status, setStatus] = useState<AuthStatus>("checking");
 
   useEffect(() => {
@@ -335,7 +379,10 @@ export function useCurrentUserState(): { user: Profile | null; status: AuthStatu
           .single();
         if (!cancelled && data) {
           localStorage.setItem(STORAGE_KEY, data.id);
-          setUser(data as Profile);
+          const effective = await resolveViewAs(data as Profile);
+          if (cancelled) return;
+          setReal(data as Profile);
+          setUser(effective);
           setStatus("signed-in");
           return;
         }
@@ -372,5 +419,5 @@ export function useCurrentUserState(): { user: Profile | null; status: AuthStatu
     };
   }, []);
 
-  return { user, status };
+  return { user, status, real };
 }

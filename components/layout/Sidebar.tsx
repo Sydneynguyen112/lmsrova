@@ -15,7 +15,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
-import { useCurrentUser, signOut } from "@/lib/auth";
+import { useCurrentUser, signOut, canViewAs } from "@/lib/auth";
+import { ViewAsStudentPicker } from "@/components/layout/ViewAsStudentPicker";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { getNavConfig, type NavItem } from "./sidebar-nav-config";
@@ -233,6 +234,9 @@ export function Sidebar() {
 
       {/* Bottom: user info + logout */}
       <div className="px-3 py-4 border-t border-sidebar-border space-y-2">
+        {/* Super admin: xem LMS y như một học viên đang đăng nhập — để soát lỗi giao diện.
+            Đang xem như học viên thì currentUser là học viên nên ô này tự ẩn; thoát bằng dải báo đầu trang */}
+        {canViewAs(currentUser) && !collapsed && <ViewAsStudentPicker />}
         {currentUser && !collapsed && (
           <Link
             href={PROFILE_HREF}
